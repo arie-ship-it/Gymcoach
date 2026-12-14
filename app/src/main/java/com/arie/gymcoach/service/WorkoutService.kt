@@ -24,7 +24,7 @@ import com.arie.gymcoach.data.HistoryStore
 import com.arie.gymcoach.data.PlanStore
 import com.arie.gymcoach.data.Prefs
 import com.arie.gymcoach.data.Session
-import com.arie.gymcoach.ui.WorkoutActivity
+import com.arie.gymcoach.ui.FitnessActivity
 
 /**
  * Foreground service that runs the workout: keeps the timer going with the screen off,
@@ -39,6 +39,11 @@ class WorkoutService : Service() {
         const val ACTION_NEXT = "next"
         const val ACTION_PREV = "prev"
         const val ACTION_STOP = "stop"
+        const val ACTION_JUMP = "jump"
+        const val ACTION_PLAN_CHANGED = "plan_changed"
+        const val ACTION_VOICE = "voice"
+        const val EXTRA_INDEX = "index"
+        const val EXTRA_REST = "rest"
         private const val CHANNEL = "workout"
         private const val NOTIF_ID = 1
 
@@ -46,10 +51,14 @@ class WorkoutService : Service() {
         @Volatile var engine: Engine? = null; private set
         @Volatile var ttsProblem: String? = null; private set
 
-        fun send(ctx: Context, action: String) {
+        fun send(ctx: Context, action: String, index: Int = 0, rest: Boolean = false) {
+            if (engine == null && action != ACTION_START) return   // nothing running: no need to wake the service
             val i = Intent(ctx, WorkoutService::class.java).setAction(action)
+                .putExtra(EXTRA_INDEX, index).putExtra(EXTRA_REST, rest)
             if (action == ACTION_START) ctx.startForegroundService(i) else ctx.startService(i)
         }
+
+        val running: Boolean get() = engine?.let { it.phase != Phase.DONE } == true
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -75,7 +84,7 @@ class WorkoutService : Service() {
         super.onCreate()
         history = HistoryStore(this)
         speaker = Speaker(this) { ttsProblem = it }
-        speaker.rate = Prefs(this).speechRate
+        applyVoicePrefs()
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL, "אימון פעיל", NotificationManager.IMPORTANCE_LOW).apply {
@@ -86,8 +95,13 @@ class WorkoutService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val idx = intent?.getIntExtra(EXTRA_INDEX, 0) ?: 0
+        val rest = intent?.getBooleanExtra(EXTRA_REST, false) ?: false
         when (intent?.action) {
-            ACTION_START -> startWorkout()
+            ACTION_START -> startWorkout(idx, rest)
+            ACTION_JUMP -> engine?.jumpTo(idx, rest)
+            ACTION_PLAN_CHANGED -> engine?.updatePlan(PlanStore(this).load())
+            ACTION_VOICE -> applyVoicePrefs()
             ACTION_RESTART_REST -> engine?.restartRest()
             ACTION_PAUSE -> engine?.togglePause()
             ACTION_NEXT -> engine?.next()
@@ -101,8 +115,14 @@ class WorkoutService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun startWorkout() {
-        if (engine?.let { it.phase != Phase.DONE } == true) return // already running
+    private fun applyVoicePrefs() {
+        val p = Prefs(this)
+        speaker.rate = p.speechRate
+        speaker.muted = p.muted
+    }
+
+    private fun startWorkout(fromIndex: Int, inRest: Boolean) {
+        if (running) { engine?.jumpTo(fromIndex, inRest); return }
         stopping = false
         startForegroundCompat(buildNotification("מתחילים…"))
         val wl = (getSystemService(POWER_SERVICE) as PowerManager)
@@ -113,12 +133,12 @@ class WorkoutService : Service() {
             plan = PlanStore(this).load(),
             clock = { SystemClock.elapsedRealtime() },
             wall = { System.currentTimeMillis() },
-            speak = { speaker.say(it) },
+            speak = { text, byUser -> if (byUser) speaker.sayAfterTap(text) else speaker.say(text) },
             warnBeforeEnd = Prefs(this).warnBeforeEnd,
         )
         engine = e
         lastSavedSignature = ""
-        e.start()
+        e.start(fromIndex, inRest)
         handler.removeCallbacks(ticker)
         handler.post(ticker)
     }
@@ -195,7 +215,7 @@ class WorkoutService : Service() {
 
     private fun buildNotification(title: String, body: String = "", paused: Boolean = false): Notification {
         val open = PendingIntent.getActivity(this, 0,
-            Intent(this, WorkoutActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            Intent(this, FitnessActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notif)

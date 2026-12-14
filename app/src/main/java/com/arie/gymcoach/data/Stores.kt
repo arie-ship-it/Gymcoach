@@ -46,6 +46,10 @@ class PlanStore(private val ctx: Context) {
             })
             put("sprintSec", e.sprintSec); put("walkSec", e.walkSec); put("cycles", e.cycles)
             put("incline", e.incline); put("speed", e.speed)
+            put("icon", e.icon)
+            e.imagePath?.let { put("imagePath", it) }
+            e.setSec?.let { put("setSec", it) }
+            e.restSec?.let { put("restSec", it) }
         }
 
         fun fromJson(o: JSONObject): Plan {
@@ -67,6 +71,12 @@ class PlanStore(private val ctx: Context) {
                     sprintSec = e.optInt("sprintSec", 45), walkSec = e.optInt("walkSec", 180),
                     cycles = e.optInt("cycles", 6), incline = e.optDouble("incline", 11.0),
                     speed = e.optDouble("speed", 10.0),
+                    icon = e.optString("icon").ifEmpty {
+                        DefaultPlan.create().exercises.firstOrNull { it.id == e.getString("id") }?.icon ?: "🏋️"
+                    },
+                    imagePath = if (e.has("imagePath")) e.getString("imagePath") else null,
+                    setSec = if (e.has("setSec")) e.getInt("setSec") else null,
+                    restSec = if (e.has("restSec")) e.getInt("restSec") else null,
                 )
             }
             return Plan(list, o.optLong("updatedAt"))
@@ -145,4 +155,17 @@ class Prefs(ctx: Context) {
     var keepScreenOn: Boolean
         get() = sp.getBoolean("screenOn", false)
         set(v) = sp.edit().putBoolean("screenOn", v).apply()
+    var muted: Boolean
+        get() = sp.getBoolean("muted", false)
+        set(v) = sp.edit().putBoolean("muted", v).apply()
+    /** Training weekdays, Calendar.SUNDAY=1 … SATURDAY=7. */
+    var trainingDays: Set<Int>
+        get() = sp.getStringSet("trainDays", emptySet())!!.mapNotNull { it.toIntOrNull() }.toSet()
+        set(v) = sp.edit().putStringSet("trainDays", v.map { it.toString() }.toSet()).apply()
+
+    companion object {
+        const val RATE_SLOW = 0.8f
+        const val RATE_NORMAL = 1.0f
+        const val RATE_FAST = 1.25f
+    }
 }

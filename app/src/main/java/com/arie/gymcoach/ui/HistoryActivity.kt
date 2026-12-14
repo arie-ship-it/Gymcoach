@@ -1,7 +1,5 @@
 package com.arie.gymcoach.ui
 
-import android.app.Activity
-import android.app.AlertDialog
 import android.os.Bundle
 import android.widget.LinearLayout
 import com.arie.gymcoach.core.Speech
@@ -13,27 +11,27 @@ import com.arie.gymcoach.ui.Ui.column
 import com.arie.gymcoach.ui.Ui.dp
 import com.arie.gymcoach.ui.Ui.lp
 import com.arie.gymcoach.ui.Ui.scroll
-import com.arie.gymcoach.ui.Ui.setupWindow
 import com.arie.gymcoach.ui.Ui.text
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 /** Simple history by date. Tap a workout for details, long-press to delete. */
-class HistoryActivity : Activity() {
+class HistoryActivity : BaseActivity() {
     private lateinit var store: HistoryStore
     private lateinit var list: LinearLayout
     private val dateFmt = SimpleDateFormat("EEEE dd/MM/yyyy · HH:mm", Locale.forLanguageTag("he-IL"))
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setupWindow()
         store = HistoryStore(this)
+        val outer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        outer.addView(topBar("היסטוריה", Ui.ORANGE, "→ חזרה"))
         val root = column(16)
-        root.addView(text("היסטוריה", 24f, bold = true))
         list = column(0)
         root.addView(list)
-        setContentView(scroll(root))
+        outer.addView(scroll(root), lp(h = 0, weight = 1f))
+        setContentView(outer)
     }
 
     override fun onResume() { super.onResume(); render() }
@@ -55,7 +53,7 @@ class HistoryActivity : Activity() {
                 lp(top = dp(2)))
             c.setOnClickListener { showDetails(s) }
             c.setOnLongClickListener {
-                AlertDialog.Builder(this).setTitle("למחוק את האימון?")
+                dialog().setTitle("למחוק את האימון?")
                     .setPositiveButton("מחק") { _, _ -> store.delete(s.startedAt); render() }
                     .setNegativeButton("ביטול", null).show()
                 true
@@ -87,7 +85,7 @@ class HistoryActivity : Activity() {
             sb.append('\n')
         }
         val tv = text(sb.toString(), 15f).apply { setTextIsSelectable(true); setPadding(dp(20), dp(12), dp(20), dp(12)) }
-        AlertDialog.Builder(this)
+        dialog()
             .setTitle(dateFmt.format(Date(s.startedAt)))
             .setView(scroll(tv))
             .setPositiveButton("סגור", null)

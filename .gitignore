@@ -3,3 +3,7 @@ build/
 local.properties
 *.iml
 .idea/
+
+# signing key (kept out of git unless explicitly approved)
+app/release.keystore
+*.b64.txt

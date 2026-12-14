@@ -11,15 +11,29 @@ android {
         applicationId = "com.arie.gymcoach"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "2.0"
+    }
+
+    // A fixed signing key keeps updates installable over the existing app (data is kept).
+    // It comes from app/release.keystore, written by CI from a secret or kept in the repo.
+    val releaseKeystore = file("release.keystore")
+    signingConfigs {
+        create("release") {
+            if (releaseKeystore.exists()) {
+                storeFile = releaseKeystore
+                storePassword = "gymcoach"
+                keyAlias = "gymcoach"
+                keyPassword = "gymcoach"
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            // Personal app: sign release with the debug key so the APK installs directly.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (releaseKeystore.exists()) signingConfigs.getByName("release")
+            else signingConfigs.getByName("debug")
         }
     }
     compileOptions {

@@ -11,7 +11,7 @@ class CoreTest {
     private fun engine(plan: Plan = DefaultPlan.create()): Triple<Engine, FakeClock, MutableList<String>> {
         val c = FakeClock()
         val said = mutableListOf<String>()
-        val e = Engine(plan, { c.t }, { 1_700_000_000_000L + c.t }, { said += it })
+        val e = Engine(plan, { c.t }, { 1_700_000_000_000L + c.t }, { t, _ -> said += t })
         return Triple(e, c, said)
     }
 
@@ -110,6 +110,57 @@ class CoreTest {
         assertTrue(said.any { it.contains("ספרינט 1 מתוך 6") && it.contains("שיפוע 11") })
         assertTrue(said.any { it.startsWith("הליכה, 3 דקות") })
         assertTrue(e.records.all { it.completed })
+    }
+
+    @Test fun jumpToStationAndRest() {
+        val (e, c, said) = engine()
+        e.start()
+        e.jumpTo(5, toRest = false)
+        assertEquals(5, e.index); assertEquals(Phase.WORK, e.phase)
+        assertTrue(e.records[0].skipped)
+        run(e, c, 5)
+        e.jumpTo(5, toRest = true)            // "finished the current set now"
+        assertEquals(Phase.REST, e.phase); assertEquals(0, e.elapsedSec())
+        assertTrue(said.last().startsWith("מנוחה"))
+        e.jumpTo(2, toRest = true)            // back two sets, into a rest
+        assertEquals(2, e.index); assertEquals(Phase.REST, e.phase)
+        run(e, c, e.steps[2].restSec + 1)
+        assertEquals(3, e.index); assertEquals(Phase.WORK, e.phase)
+    }
+
+    @Test fun userSpeechIsFlaggedAndAutoIsNot() {
+        val c = FakeClock()
+        val flags = mutableListOf<Boolean>()
+        val e = Engine(DefaultPlan.create(), { c.t }, { c.t }, { _, byUser -> flags += byUser })
+        e.start(); assertEquals(false, flags.last())
+        e.jumpTo(3, false); assertEquals(true, flags.last())
+        repeat(400) { c.t += 250; e.tick() }
+        assertEquals(false, flags.last())
+    }
+
+    @Test fun updatePlanKeepsPositionAndChangesStationCount() {
+        val (e, _, _) = engine()
+        e.start()
+        e.jumpTo(3, false)                    // chest set 3
+        val before = e.steps.size
+        val p = e.plan
+        val chest = p.exercises[0]
+        val more = chest.copy(sets = chest.sets + List(3) { SetSpec(10, 12.5) })
+        e.updatePlan(p.copy(exercises = listOf(more) + p.exercises.drop(1)))
+        assertEquals(before + 3, e.steps.size)
+        assertEquals(3, e.index)
+        assertEquals("chest", e.step!!.exId); assertEquals(3, e.step!!.setNo)
+        // Remove sets so the current one disappears → stays on the last set of that exercise
+        val fewer = chest.copy(sets = chest.sets.take(2))
+        e.updatePlan(p.copy(exercises = listOf(fewer) + p.exercises.drop(1)))
+        assertEquals("chest", e.step!!.exId); assertEquals(2, e.step!!.setNo)
+    }
+
+    @Test fun overridesChangeTiming() {
+        val p = DefaultPlan.create()
+        val ex = p.exercises[0].copy(setSec = 40, restSec = 150)
+        val steps = buildSteps(p.copy(exercises = listOf(ex)))
+        assertTrue(steps.filter { it.kind == StepKind.WORK }.all { it.workSec == 40 && it.restSec == 150 })
     }
 
     // ---------- parser ----------
